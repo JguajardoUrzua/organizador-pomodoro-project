@@ -1,7 +1,7 @@
 (() => {
 const LS = "pomodoro-panel-v1", LT = "pomodoro-timer-v1";
-const DEF = {settings:{focus:25,short:5,long:15,longEvery:4,goal:8,autoBreaks:false,autoFocus:false,sound:true,ambKind:"rain",ambVol:.5,ambSync:false,jtags:[],prodTags:[],projAct:[],planHeads:["🔥 Primero","⏳ Si queda tiempo","🙋 Esperando a otros"]},
-  tasks:[],notes:[],log:[],tlog:{},focus:[],activeTaskId:null,updatedAt:0};
+const DEF = {settings:{focus:25,short:5,long:15,longEvery:4,goal:8,autoBreaks:false,autoFocus:false,sound:true,ambKind:"rain",ambVol:.5,ambSync:false,timerMode:"watch",jtags:[],prodTags:[],projAct:[],planHeads:["🔥 Primero","⏳ Si queda tiempo","🙋 Esperando a otros"]},
+  tasks:[],notes:[],log:[],tlog:{},tseg:{},focus:[],activeTaskId:null,updatedAt:0};
 const $ = s => document.querySelector(s);
 const uid = () => Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4);
 const esc = s => String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -14,7 +14,7 @@ let S = normalize(lsGet(LS));
 function normalize(x){
   x = x && typeof x==="object" ? x : {};
   return {settings:{...DEF.settings,...(x.settings||{})},tasks:Array.isArray(x.tasks)?x.tasks.map(t=>t.status?t:{...t,status:t.completed?"done":"todo"}):[],notes:Array.isArray(x.notes)?x.notes:[],
-    log:Array.isArray(x.log)?x.log:[],tlog:x.tlog&&typeof x.tlog==="object"&&!Array.isArray(x.tlog)?x.tlog:{},music:Array.isArray(x.music)?x.music:[],focus:Array.isArray(x.focus)?x.focus.filter(v=>typeof v==="string").slice(0,3):[],incident:x.incident&&typeof x.incident==="object"&&x.incident.id?x.incident:null,activeTaskId:x.activeTaskId??null,updatedAt:x.updatedAt||0};
+    log:Array.isArray(x.log)?x.log:[],tlog:x.tlog&&typeof x.tlog==="object"&&!Array.isArray(x.tlog)?x.tlog:{},tseg:x.tseg&&typeof x.tseg==="object"&&!Array.isArray(x.tseg)?x.tseg:{},music:Array.isArray(x.music)?x.music:[],focus:Array.isArray(x.focus)?x.focus.filter(v=>typeof v==="string").slice(0,3):[],incident:x.incident&&typeof x.incident==="object"&&x.incident.id?x.incident:null,activeTaskId:x.activeTaskId??null,updatedAt:x.updatedAt||0};
 }
 
 // ---------- persistence (browser + private db doc) ----------
@@ -27,6 +27,7 @@ function commit(){
   S.updatedAt = Date.now();
   const cutoff = Date.now()-60*864e5; S.log = S.log.filter(e=>e.t>cutoff);
   { const old=dayKey(Date.now()-120*864e5); Object.keys(S.tlog).forEach(k=>{ if(k<old) delete S.tlog[k]; }); }
+  { S.tseg=S.tseg||{}; const o2=dayKey(Date.now()-60*864e5); Object.keys(S.tseg).forEach(k=>{ if(k<o2) delete S.tseg[k]; }); }
   lsSet(LS,S); render(); schedule();
 }
 function schedule(){ if(!docRef) return; dirty=true; brainUi(); clearTimeout(saveTimer); saveTimer=setTimeout(flush,900); }
@@ -54,11 +55,13 @@ function accrue(){
   const t=taskById(T.track.id); if(t) t.spent=(t.spent||0)+d;
   if(d>0){ const k=dayKey(now), L=S.tlog[k]||(S.tlog[k]={}); L[T.track.id]=(L[T.track.id]||0)+d; } // time per day, for the weekly summary
   T.pomoTasks[T.track.id]=(T.pomoTasks[T.track.id]||0)+d;
-  T.track.since=(T.running&&T.mode==="focus")?now:null;
+  if(d>=1000){ const k=dayKey(now), G=(S.tseg=S.tseg||{})[k]||(S.tseg[k]=[]), a=Math.max(T.track.since,new Date(k+"T00:00").getTime()), z=G[G.length-1];
+    if(z&&z.id===T.track.id&&Math.abs(z.e-a)<2000) z.e=now; else G.push({id:T.track.id,s:a,e:now}); if(G.length>400) G.splice(0,G.length-400); }
+  T.track.since=(wOn()||(T.running&&T.mode==="focus"))?now:null;
 }
 function liveSpent(t){ let v=t.spent||0; if(T.track&&T.track.id===t.id&&T.track.since) v+=Math.max(0,(T.running?Math.min(Date.now(),T.endAt):Date.now())-T.track.since); return v; }
 function stopTrack(){ if(!T.track) return; accrue(); T.track=null; saveT(); }
-function startTrack(id){
+function startTrack(id){ if(wOn()){ wStart(id); return; }
   ensureAudio(); accrue();
   { const f=S.focus||[]; if(f.includes(id)&&f[0]!==id) S.focus=[id,...f.filter(x=>x!==id)]; }
   if(T.mode!=="focus"){ T.track=null; setMode("focus",false); }
@@ -68,7 +71,7 @@ function startTrack(id){
   if(T.running) T.track.since=Date.now(); else start();
   saveT(); commit();
 }
-function start(){ ensureAudio(); if(T.running) return;
+function start(){ if(wOn()){ wToggle(); return; } ensureAudio(); if(T.running) return;
   // starting the focus clock with no task on it picks up the first task in Foco (Ahora)
   if(T.mode==="focus"&&!T.track&&!(S.incident&&taskById(S.incident.id))){ const f0=focoIds()[0]; if(f0){ startTrack(f0); return; } }
   T.running=true; T.endAt=Date.now()+T.remaining; T.startedAt=T.startedAt||Date.now(); if(T.track&&T.mode==="focus") T.track.since=Date.now(); saveT(); tick(); }
@@ -91,7 +94,7 @@ function finish(skipped){
 }
 const C=2*Math.PI*88; $("#prg").style.strokeDasharray=C;
 (()=>{let g="";for(let i=0;i<60;i++){const a=i/60*2*Math.PI,r1=i%5?97:94;g+=`<line x1="${100+r1*Math.cos(a)}" y1="${100+r1*Math.sin(a)}" x2="${100+99.5*Math.cos(a)}" y2="${100+99.5*Math.sin(a)}" stroke-width="${i%5?.6:1.2}"/>`}$("#ticks").innerHTML=g})();
-function tick(){
+function tick(){ if(wOn()){ wRender(); return; }
   const ms=left(); if(T.running&&ms<=0){ finish(false); return; }
   const s=Math.ceil(ms/1000), txt=String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0");
   $("#time").textContent=txt;
@@ -116,6 +119,63 @@ function tick(){
   if(typeof syncAmbient==="function") syncAmbient();
   if(T.track){ const t=taskById(T.track.id); if(t){ const v=clock(liveSpent(t)); document.querySelectorAll(`[data-spent="${t.id}"]`).forEach(el=>el.textContent=v); } }
 }
+// ---------- cronómetro de tareas: el tiempo se mide según el estado (Ajustes > Temporizador > Reloj principal) ----------
+function wMode(){ const m=S&&S.settings&&S.settings.timerMode; return m==="pomo"||m==="hour"?m:"watch"; }
+function wOn(){ return wMode()!=="pomo"; }
+function wHue(s){ let h=0; s=String(s||""); for(let i=0;i<s.length;i++) h=(h*31+s.charCodeAt(i))%360; return h; }
+function wStart(id){ const tk=taskById(id); if(!tk||tk.completed) return; ensureAudio(); accrue();
+  { const f=S.focus||[]; if(f.includes(id)&&f[0]!==id) S.focus=[id,...f.filter(x=>x!==id)]; }
+  if(T.running){ T.remaining=left(); T.running=false; }
+  { const pv=T.track&&T.track.id!==id&&taskById(T.track.id); if(pv&&pv.status==="doing"&&!pv.completed) pv.status="paused"; }
+  if(!(T.track&&T.track.id===id)) T.track={id,since:Date.now(),s0:Date.now()}; else if(!T.track.since) T.track.since=Date.now();
+  S.activeTaskId=id; if(tk.status!=="doing") tk.status="doing"; saveT(); commit(); }
+// stopping by hand: in the task stopwatch the task goes to En pausa, so its status says it is not being measured
+function userStop(){ const t=T.track&&taskById(T.track.id); stopTrack(); if(wOn()&&t&&t.status==="doing"&&!t.completed) t.status="paused"; }
+function wCand(){ const f=focoIds(); return (f[0]&&taskById(f[0]))||(S.activeTaskId&&taskById(S.activeTaskId)&&!taskById(S.activeTaskId).completed&&taskById(S.activeTaskId))||null; }
+function wToggle(){ if(T.track&&T.track.since){ const t=taskById(T.track.id); userStop(); commit(); if(t) toast("En pausa: "+t.title); } else { const c=wCand(); if(c) wStart(c.id); else toast("Pon una tarea En curso y empiezo a medir."); } }
+function wHM(ms){ const m=Math.round(ms/6e4), h=Math.floor(m/60); return h?h+" h "+String(m%60).padStart(2,"0"):m+" min"; }
+function wToday(){ const k=dayKey(Date.now()), L={...(S.tlog[k]||{})}; if(T.track&&T.track.since){ const d=Math.max(0,Date.now()-T.track.since); L[T.track.id]=(L[T.track.id]||0)+d; } return L; }
+function wRender(){ try{ wRender1(); }catch(e){ console.error("Cronómetro:",e); } }
+function wRender1(){ const el=$("#watch"); if(!el) return;
+  // leftovers from the Pomodoro: a running pomodoro stops, a task kept without measuring is let go
+  if(T.running){ accrue(); T.remaining=left(); T.running=false; if(T.track) T.track.since=Date.now(); saveT(); lsSet(LS,S); }
+  if(T.track&&!T.track.since){ T.track=null; saveT(); } const now=Date.now(), mode=wMode(), t=T.track&&taskById(T.track.id), on=!!(t&&T.track.since);
+  const tod=wToday(), tot=Object.values(tod).reduce((a,b)=>a+b,0), ses=on?now-(T.track.s0||T.track.since):0;
+  const big=clock(ses), lbl=on?"En curso":"Sin tarea en curso";
+  BASE_TITLE=on?`${big} · ${t.title}`:"Focus"; if(!alBlinkT) document.title=BASE_TITLE;
+  document.body.dataset.mode="focus"; document.body.classList.remove("focusing"); // atenuar es cosa del Pomodoro; aquí trabajas con la lista a la vista
+  let h="";
+  if(mode==="hour"){ const d=new Date(); h+=`<div class="whour"><div class="h">${clkHM(d)}</div><div class="d">${d.toLocaleDateString("es",{weekday:"long",day:"numeric",month:"long"})}</div></div>`; }
+  const c=wCand(), goal=Math.max(1,(S.settings.goal||8))*S.settings.focus*6e4, fr=Math.min(1,tot/Math.max(goal,6*36e5)), C2=2*Math.PI*44;
+  h+=`<div class="wc"><div class="wnow">${mode==="watch"?`<svg class="wring" viewBox="0 0 104 104" aria-hidden="true"><circle class="bg" cx="52" cy="52" r="44" fill="none" stroke-width="10"/><circle class="fg" cx="52" cy="52" r="44" fill="none" stroke-width="10" stroke-linecap="round" stroke-dasharray="${(C2*fr).toFixed(1)} ${C2.toFixed(1)}" transform="rotate(-90 52 52)"/><text class="l" x="52" y="47" text-anchor="middle" font-size="10">hoy</text><text x="52" y="64" text-anchor="middle" font-size="15" font-weight="700">${esc(wHM(tot))}</text></svg>`:""}<div class="wmain">`;
+  if(on){ h+=`<div class="wst"><span class="wchip live">En curso</span><span>desde las ${clkHM(new Date(T.track.s0||T.track.since))}</span></div><button class="wtt" type="button" data-w="go" data-id="${t.id}" title="Abrir la tarea">${esc(t.title)}</button>${t.tag?`<div class="wpj">${esc(t.tag)}</div>`:""}`;
+    if(mode==="watch") h+=`<div class="wbig">${big.replace(/:(\d\d)$/,'<small>:$1</small>')}</div>`;
+    h+=`<div class="wtot">${mode==="hour"?"Llevas "+esc(big)+" · ":""}En esta tarea: ${esc(wHM(liveSpent(t)))} en total${tod[t.id]?" · hoy "+esc(wHM(tod[t.id])):""}</div>`;
+    h+=`<div class="wbtns"><button class="btn sm" type="button" data-w="pause">${ic("pause")} Pausar</button><button class="btn sm primary" type="button" data-w="done">${ic("check")} Hecha</button></div>`;
+    const ask=T.track.ask||T.track.s0||T.track.since; if(now-ask>2*36e5) h+=`<div class="wask"><span><b>¿Sigues con esta tarea?</b> Lleva ${esc(wHM(now-(T.track.s0||ask)))} En curso sin cambios.</span><button class="btn sm" type="button" data-w="keep">Sí, sigo</button><button class="btn sm" type="button" data-w="pause">Pausar</button></div>`; }
+  else h+=`<div class="wst"><span class="wchip off">Sin tarea en curso</span></div><div class="wempty" style="margin-top:6px">Pon una tarea <b>En curso</b> y el tiempo se mide solo. Al cambiarle el estado, se detiene.</div>${c?`<div class="wbtns"><button class="btn sm primary" type="button" data-w="start" data-id="${c.id}">${ic("play")} Empezar «${esc(c.title.length>40?c.title.slice(0,39)+"…":c.title)}»</button></div>`:""}`;
+  h+=`</div></div></div>`;
+  // tu día: tramos de hoy por proyecto
+  const k=dayKey(now), G=((S.tseg||{})[k]||[]).slice(); if(on) G.push({id:t.id,s:Math.max(T.track.since,new Date(k+"T00:00").getTime()),e:now,live:1});
+  if(G.length){ const H=36e5; let a=Math.min(...G.map(x=>x.s),now-H), b=Math.max(now+H/2,...G.map(x=>x.e)); a=Math.floor(a/H)*H; b=Math.ceil(b/H)*H; if(b-a<4*H) a=b-4*H;
+    const P=v=>((v-a)/(b-a)*100).toFixed(2), proj={}; let bars="";
+    G.forEach(x=>{ const tk=taskById(x.id), nm=tk&&tk.tag?tk.tag:"Sin proyecto", hu=wHue(nm); proj[nm]=(proj[nm]||0)+(x.e-x.s); bars+=`<i style="left:${P(x.s)}%;width:${Math.max(.3,P(x.e)-P(x.s))}%;background:hsl(${hu} 65% 55%)" title="${esc((tk?tk.title:"Tarea borrada")+" · "+clkHM(new Date(x.s))+"–"+clkHM(new Date(x.e)))}"></i>`; });
+    bars+=`<i class="nw" style="left:${P(now)}%"></i>`; const ticks=[]; for(let x=a;x<=b;x+=H*Math.max(1,Math.round((b-a)/H/5))) ticks.push(clkHM(new Date(x)));
+    h+=`<div class="wc"><div class="whd">Tu día <small>se arma solo con los cambios de estado</small></div><div class="wtl">${bars}</div><div class="wtx">${ticks.map(x=>`<span>${x}</span>`).join("")}</div><div class="wleg">${Object.entries(proj).sort((x,y)=>y[1]-x[1]).slice(0,5).map(([n,v])=>`<span><b style="background:hsl(${wHue(n)} 65% 55%)"></b>${esc(n)} ${esc(wHM(v))}</span>`).join("")}</div></div>`; }
+  // lo trabajado hoy
+  const W=Object.entries(tod).filter(([id,v])=>v>=60000&&taskById(id)&&!(on&&id===t.id)).sort((x,y)=>y[1]-x[1]).slice(0,6);
+  if(W.length) h+=`<div class="wc"><div class="whd">Trabajado hoy</div>${W.map(([id,v])=>{ const x=taskById(id); return `<div class="wrow"><span class="s">${esc(STL[x.status||"todo"]||"")}</span><button class="t" type="button" data-w="go" data-id="${x.id}" title="Abrir la tarea">${esc(x.title)}</button><span class="tm">${esc(wHM(v))}</span></div>`; }).join("")}</div>`;
+  if(el.dataset.h!==h){ el.dataset.h=h; el.innerHTML=h; }
+  updateFloat(on?big:"--:--",on?"En curso":"Sin tarea",on?(ses%36e5)/36e5:0);
+  if(on){ const v=clock(liveSpent(t)); document.querySelectorAll(`[data-spent="${t.id}"]`).forEach(x=>x.textContent=v); }
+  if(typeof syncAmbient==="function") syncAmbient(); }
+setInterval(()=>{ if(wOn()) wRender(); },1000);
+$("#watch").addEventListener("click",e=>{ const b=e.target.closest("[data-w]"); if(!b) return; const a=b.dataset.w, t=T.track&&taskById(T.track.id);
+  if(a==="go") goToTask(b.dataset.id);
+  else if(a==="start") wStart(b.dataset.id);
+  else if(a==="pause"&&t){ userStop(); commit(); toast("En pausa: "+t.title); }
+  else if(a==="done"&&t){ setStatus(t,"done"); commit(); toast("Tarea cerrada: "+t.title); }
+  else if(a==="keep"&&T.track){ T.track.ask=Date.now(); saveT(); wRender(); } });
 // clock styles: classic dial, Focus ring (remaining arc + dot), time disc (shrinking wedge + real-time hands), day line
 const clkHM=d=>String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");
 (()=>{ let g=""; for(let i=0;i<60;i++){ const a=i*6*Math.PI/180, r1=i%5?106:98; g+=`<line class="tk" x1="${125+Math.sin(a)*r1}" y1="${125-Math.cos(a)*r1}" x2="${125+Math.sin(a)*112}" y2="${125-Math.cos(a)*112}" stroke-opacity="${i%5?.25:.65}" stroke-width="${i%5?1:2.2}"/>`; } $("#discTicks").innerHTML=g; })();
@@ -257,6 +317,9 @@ function setStatus(t,st){
     if(st==="done"&&isProd(t)&&jReady){ jProdLog(t,prodNoteNext); prodNoteNext=""; }
     if(S.activeTaskId===t.id){ const nx=focoIds()[0]?taskById(focoIds()[0]):S.tasks.find(x=>!x.completed); S.activeTaskId=nx?nx.id:null; } }
   else if(!closed&&t.completed){ t.completed=false; t.completedAt=null; }
+  // cronómetro de tareas: En curso empieza a medir; cualquier otro estado lo detiene
+  if(wOn()){ if(st==="doing"&&!t.completed&&!(T.track&&T.track.id===t.id)) setTimeout(()=>{ if(t.status==="doing"&&!t.completed&&!(T.track&&T.track.id===t.id)) wStart(t.id); },0);
+    else if(st!=="doing"&&T.track&&T.track.id===t.id) stopTrack(); }
 }
 // recurring tasks: closing one as Hecha creates the next occurrence
 const REC={"":"No se repite",day:"Cada día",weekday:"Lunes a viernes",week:"Cada semana",month:"Cada mes"};
@@ -706,7 +769,7 @@ $("#tasks").addEventListener("click",e=>{ const ph=e.target.closest("[data-ph]")
   if(a==="qnote-save"){ saveQnote(t); return; }
   if(a==="npub"){ const n=S.notes.find(z=>z.id===b.closest("[data-nid]").dataset.nid); if(n){ n.priv=!b.checked; toast(n.priv?"Nota privada: solo en la tarea":"Nota publicada en el panel Notas"); } b.blur(); commit(); return; }
   if(a==="ndel"){ const nid=b.closest("[data-nid]").dataset.nid; confirmDel("¿Eliminar esta nota? No se puede deshacer.",()=>{ S.notes=S.notes.filter(z=>z.id!==nid); commit(); toast("Nota eliminada"); }); return; }
-  if(a==="track"){ if(T.track&&T.track.id===id){ stopTrack(); } else { startTrack(id); return; } }
+  if(a==="track"){ if(T.track&&T.track.id===id){ userStop(); } else { startTrack(id); return; } }
   else if(a==="edit"){ editing=editing===id?null:id; render(); if(editing){ const el=$("#e-title"); el&&el.focus(); } return; }
   else if(a==="cancel"){ editing=null; document.activeElement.blur(); render(); return; }
   else if(a==="save"){ const ti=$("#e-title").value.trim(); if(ti) t.title=ti; t.tag=$("#e-tag").value.trim(); t.crit=$("#e-crit").value; setStatus(t,$("#e-status").value); t.due=$("#e-due").value||null; t.rec=$("#e-rec").value||null; { const av=$("#e-alert").value, ms=av?new Date(av).getTime():null; if((ms||null)!==(t.alert||null)) alSet(t,ms); } { const pf=$(".edit .prodf"); if(pf&&!pf.hidden){ const u=$("#e-turl").value.trim(), v={prio:$("#e-prio").value,src:$("#e-src").value,ticket:$("#e-ticket").value.trim(),ticketUrl:u?normUrl(u):""}; Object.entries(v).forEach(([k,x])=>{ if(x) t[k]=x; else delete t[k]; }); } }
@@ -762,7 +825,7 @@ $("#tSearch").addEventListener("input",e=>{ tq=e.target.value; $("#tSearchClear"
 $("#tSearch").addEventListener("keydown",e=>{ if(e.key==="Escape"&&tq){ e.preventDefault(); e.stopPropagation(); e.target.value=""; tq=""; $("#tSearchClear").hidden=true; $(".tsearch").classList.remove("has"); render(); } });
 $("#tSearchClear").addEventListener("click",()=>{ const i=$("#tSearch"); i.value=""; tq=""; $("#tSearchClear").hidden=true; $(".tsearch").classList.remove("has"); render(); i.focus(); });
 $("#sort").addEventListener("change",e=>{ sortBy=e.target.value; lsSet("pp-sort",sortBy); render(); });
-$("#now").addEventListener("click",e=>{ if(e.target.id==="stopA"){ stopTrack(); commit(); return; } if(e.target.id==="markA"){ const t=T.track&&taskById(T.track.id); if(t){ setStatus(t,"done"); commit(); toast("Tarea completada");} } });
+$("#now").addEventListener("click",e=>{ if(e.target.id==="stopA"){ userStop(); commit(); return; } if(e.target.id==="markA"){ const t=T.track&&taskById(T.track.id); if(t){ setStatus(t,"done"); commit(); toast("Tarea completada");} } });
 document.querySelectorAll("[data-f]").forEach(b=>b.addEventListener("click",()=>{filter=b.dataset.f; lsSet("pp-filter",filter); fMoreShow(false); render();}));
 // the menu lives on <body> (the glass panel would clip it) and is placed under the button
 function fMoreShow(on){ const pop=$("#fMorePop"), b=$("#fMore"); pop.hidden=!on; b.setAttribute("aria-expanded",String(on)); if(!on) return;
@@ -846,6 +909,7 @@ function applyLook(){ if(HOST_THEME===undefined) return; const st=S.settings, th
   const foPos=st.foPos==="below"?"below":"side"; document.body.classList.toggle("fo-side",foPos==="side");
   document.querySelectorAll("[data-fopos]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.fopos===foPos)));
   document.querySelectorAll("[data-theme-opt]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.themeOpt===th)));
+  { const tm=wMode(); document.body.classList.toggle("tm-watch",tm==="watch"); document.body.classList.toggle("tm-hour",tm==="hour"); document.querySelectorAll("[data-tm]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.tm===tm))); }
   const ck=["ring","disc","day"].includes(st.clock)?st.clock:"classic"; ["ring","disc","day"].forEach(k=>document.body.classList.toggle("clk-"+k,ck===k));
   document.querySelectorAll("[data-clk]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.clk===ck)));
   // Opacidad de los paneles: opacos, medios (lo de siempre), translúcidos o muy translúcidos.
@@ -853,6 +917,10 @@ function applyLook(){ if(HOST_THEME===undefined) return; const st=S.settings, th
   document.querySelectorAll("[data-pan]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.pan===pan)));
   document.querySelectorAll("[data-lay-opt]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.layOpt===(st.layout==="below"?"below":"side")))); }
 $("#panSeg").addEventListener("click",e=>{ const b=e.target.closest("[data-pan]"); if(!b) return; S.settings.panels=b.dataset.pan; applyLook(); commit(); });
+$("#tmSeg").addEventListener("click",e=>{ const b=e.target.closest("[data-tm]"); if(!b) return; const was=wMode(), nw=b.dataset.tm; if(was===nw) return;
+  if(was==="pomo"){ if(T.running){ T.remaining=left(); T.running=false; } if(T.track){ accrue(); } }
+  else if(nw==="pomo"&&T.track){ const t=taskById(T.track.id); stopTrack(); if(t&&t.status==="doing") t.status="paused"; }
+  S.settings.timerMode=nw; if(nw!=="pomo"&&T.track){ T.track.since=Date.now(); T.track.s0=T.track.s0||Date.now(); } saveT(); applyLook(); commit(); tick(); });
 $("#clkSeg").addEventListener("click",e=>{ const b=e.target.closest("[data-clk]"); if(!b) return; S.settings.clock=b.dataset.clk; applyLook(); commit(); tick(); });
 $("#foPosSeg").addEventListener("click",e=>{ const b=e.target.closest("[data-fopos]"); if(!b) return; S.settings.foPos=b.dataset.fopos; applyLook(); commit(); });
 $("#themeSeg").addEventListener("click",e=>{ const b=e.target.closest("[data-theme-opt]"); if(!b) return; S.settings.theme=b.dataset.themeOpt; applyLook(); commit(); });
@@ -2600,7 +2668,7 @@ $("#foco").addEventListener("click",e=>{ const b=e.target.closest("[data-fo]"); 
   if(a==="incclose"){ incAskNote(); return; }
   if(!t) return;
   if(a==="go"){ if(document.body.classList.contains("focoview")) focoView(false); goToTask(id); }
-  else if(a==="track"){ if(T.track&&T.track.id===id){ stopTrack(); commit(); } else startTrack(id); }
+  else if(a==="track"){ if(T.track&&T.track.id===id){ userStop(); commit(); } else startTrack(id); }
   else if(a==="done"){ setStatus(t,"done"); commit(); toast("Tarea cerrada"); }
   else if(a==="top") focoTop(id);
   else if(a==="out"){ focoOut(id); toast("Sacada de Foco (sigue en tu lista)"); } });

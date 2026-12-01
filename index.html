@@ -14,7 +14,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400..700&family=JetBrains+Mono:wght@300..600&display=swap">
-<link rel="stylesheet" href="css/styles.css?v=v52">
+<link rel="stylesheet" href="css/styles.css?v=v53">
 </head>
 <body>
 <canvas id="scene" aria-hidden="true"></canvas>
@@ -71,6 +71,7 @@
           <div class="sub" id="sub"></div>
         </div>
       </div>
+      <div class="watch" id="watch" aria-live="off"></div>
       <div class="ctrl">
         <button class="btn round" type="button" id="reset" title="Reiniciar (R)" aria-label="Reiniciar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5"/><path d="M4.5 4.5v4.2h4.2"/></svg></button>
         <button class="btn primary" type="button" id="toggle">Iniciar</button>
@@ -299,7 +300,8 @@
       </nav>
       <div class="setpanes">
       <section class="setsec" id="set-timer" role="tabpanel" aria-labelledby="setTab-timer" hidden>
-        <h3>Temporizador</h3><p class="meta setdesc">Duración de cada etapa, meta del día y qué pasa al terminar.</p>
+        <h3>Temporizador</h3><p class="meta setdesc">Qué muestra el reloj principal y, si usas Pomodoro, la duración de cada etapa.</p>
+    <div class="setopt"><div class="setlbl">Reloj principal</div><div class="seg" id="tmSeg" role="group" aria-label="Reloj principal"><button type="button" data-tm="watch">Cronómetro de tareas</button><button type="button" data-tm="pomo">Pomodoro</button><button type="button" data-tm="hour">Solo la hora</button></div><div class="meta">Cronómetro de tareas: el tiempo se mide solo. Una tarea En curso suma tiempo, y al pasarla a En pausa, Hecha u otro estado se detiene. Solo la hora: lo mismo, con un reloj grande en vez del cronómetro. Pomodoro: el temporizador de siempre, con las duraciones de abajo.</div></div>
     <div class="r"><label for="cFocus">Enfoque (min)</label><input type="number" id="cFocus" min="1" max="120"></div>
     <div class="r"><label for="cShort">Pausa corta (min)</label><input type="number" id="cShort" min="1" max="60"></div>
     <div class="r"><label for="cLong">Pausa larga (min)</label><input type="number" id="cLong" min="1" max="90"></div>
@@ -423,6 +425,6 @@
 </dialog>
 <div class="albar" id="alBar" role="alert" hidden></div>
 <div class="toast" id="toast" hidden></div>
-<script src="js/app.js?v=v52"></script>
+<script src="js/app.js?v=v53"></script>
 </body>
 </html>

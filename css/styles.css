@@ -999,6 +999,50 @@ header.top .btn[aria-pressed="true"]{background:var(--ink);color:var(--surface);
 #foco.fA .foslot:hover .foidea,#foco.fA .foidea:focus,#foco.fB .foslot:hover .foidea,#foco.fB .foidea:focus{display:block}
 #foco.fB .foslot:not(.fonow) .fott{font-size:.84rem}
 #foco.fA .foslot.empty,#foco.fB .foslot.empty{display:flex;align-items:center;justify-content:center;flex-direction:column}
+/* reloj principal: cronómetro de tareas (tm-watch) o solo la hora (tm-hour) en vez del Pomodoro */
+.watch{display:none}
+body.tm-watch .panel.timer>.modes,body.tm-watch .panel.timer>.dial,body.tm-watch .panel.timer>.ctrl,body.tm-watch .panel.timer>.cyc,
+body.tm-hour .panel.timer>.modes,body.tm-hour .panel.timer>.dial,body.tm-hour .panel.timer>.ctrl,body.tm-hour .panel.timer>.cyc{display:none!important}
+body.tm-watch .watch,body.tm-hour .watch{display:grid;gap:10px;margin-top:8px;text-align:left}
+.wc{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:12px 14px;box-shadow:0 8px 26px rgb(0 0 0/.16)}
+.wnow{display:flex;gap:14px;align-items:center}
+.wring{width:104px;height:104px;flex:none}
+.wring .bg{stroke:var(--surface-2)}.wring .fg{stroke:var(--accent)}
+.wring text{fill:var(--ink)}.wring .l{fill:var(--ink-2)}
+.wmain{flex:1;min-width:0}
+.wst{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.78rem;color:var(--ink-2)}
+.wchip{display:inline-flex;align-items:center;gap:5px;font-weight:700;font-size:.74rem;border-radius:999px;padding:1px 9px;background:color-mix(in srgb,var(--accent) 14%,var(--surface));color:var(--accent)}
+.wchip.off{background:var(--surface-2);color:var(--ink-2)}
+.wchip.live::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor;animation:wblink 1.6s ease-in-out infinite}
+@keyframes wblink{50%{opacity:.25}}
+.wtt{all:unset;cursor:pointer;display:block;font-weight:700;font-size:1.05rem;line-height:1.3;margin:4px 0 0;overflow-wrap:anywhere}
+.wtt:hover{text-decoration:underline}
+.wpj{font-size:.78rem;color:var(--ink-2)}
+.wbig{font:600 2.6rem/1.05 "JetBrains Mono","IBM Plex Mono",ui-monospace,monospace;letter-spacing:-.02em;margin-top:4px;font-variant-numeric:tabular-nums}
+.wbig small{font-size:.5em;color:var(--ink-2)}
+.wtot{font-size:.76rem;color:var(--ink-2)}
+.wbtns{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.wask{margin-top:8px;padding:8px 10px;border:1.5px solid var(--warn);border-radius:10px;font-size:.82rem;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.wask b{color:var(--warn)}
+.whd{display:flex;align-items:baseline;gap:8px;font-weight:700;font-size:.9rem}
+.whd small{font-weight:500;color:var(--ink-2);font-size:.76rem}
+.wtl{position:relative;height:22px;border-radius:7px;overflow:hidden;background:var(--surface-2);margin-top:8px}
+.wtl i{position:absolute;top:0;bottom:0;min-width:2px}
+.wtl .nw{width:2px;background:var(--ink);opacity:.7}
+.wtx{display:flex;justify-content:space-between;font:500 .66rem "JetBrains Mono","IBM Plex Mono",monospace;color:var(--ink-2);margin-top:3px}
+.wleg{display:flex;gap:10px;flex-wrap:wrap;font-size:.74rem;color:var(--ink-2);margin-top:6px}
+.wleg b{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.wrow{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line);font-size:.85rem}
+.wrow:first-of-type{border-top:0}
+.wrow .t{all:unset;cursor:pointer;flex:1;min-width:0;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wrow .t:hover{text-decoration:underline}
+.wrow .tm{font:500 .78rem "JetBrains Mono","IBM Plex Mono",monospace;color:var(--ink-2)}
+.wrow .s{font-size:.7rem;border-radius:999px;padding:0 7px;background:var(--surface-2);color:var(--ink-2);white-space:nowrap}
+.wempty{font-size:.82rem;color:var(--ink-2)}
+.whour{text-align:center;color:#fff;text-shadow:0 2px 14px rgb(0 0 0/.35);margin:18px 0 4px}
+.whour .h{font:600 clamp(3.4rem,9vw,5.6rem)/1 "JetBrains Mono","IBM Plex Mono",monospace;letter-spacing:-.03em}
+.whour .d{font-size:1rem;opacity:.9;margin-top:6px}
+.whour .d::first-letter{text-transform:uppercase}
 /* vista Foco: only the clock and the three tasks */
 body.focoview .wrap{max-width:660px;grid-template-columns:minmax(0,1fr)}
 body.focoview .wrap>header.top>div,body.focoview .tasks-panel,body.focoview .notes-panel,body.focoview .row2,body.focoview .keys,body.focoview #now{display:none!important}
