@@ -283,7 +283,7 @@ function dueInfo(d){
   return {cls:"",txt:`Vence ${f}`};
 }
 // ---------- Soporte / Producción: projects marked in Ajustes > Proyectos get a strip above the tasks, priority, origin, ticket and incident mode ----------
-var PRIO=["P1","P2","P3","P4"], SRC={ticket:"Ticket",teams:"Teams",correo:"Correo"}, PSLA={P1:2*36e5,P2:8*36e5,P3:3*864e5,P4:7*864e5}, prodAll=false, prodAdd=false;
+var PRIO=["P1","P2","P3","P4"], SRC={ticket:"Ticket",teams:"Teams",correo:"Correo",telegram:"Telegram"}, PSLA={P1:2*36e5,P2:8*36e5,P3:3*864e5,P4:7*864e5}, prodAll=false, prodAdd=false;
 function pkey(x){ return String(x||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toLowerCase().replace(/\s+/g," ").trim(); }
 function isProdTag(tag){ return !!tag&&(S.settings.prodTags||[]).includes(pkey(tag)); }
 function isProd(t){ return !!t&&isProdTag(t.tag); }
@@ -2781,6 +2781,50 @@ addEventListener("message",async e=>{
     parent.postMessage({type:"focus:task-linked",id:m.id,result,title:t?t.title:""},location.origin);
   }
 });
+// Brain → Focus: tareas que llegaron por mensaje (bot de Telegram y, más
+// adelante, correo). Brain las deja en una cola; aquí se agregan a «Sin
+// asignar» y, ya guardadas en Brain, se le avisa para que no las mande de
+// nuevo. También se sacan las que se deshicieron desde el mensaje.
+let inboundBusy=false;
+async function brainInbound(){
+  if(!BRAIN_API||inboundBusy) return; inboundBusy=true;
+  try{
+    await brainBoot; if(!docRef) return;
+    let q; try{ const r=await fetch(BRAIN_API+"/inbound",{cache:"no-store"}); if(!r.ok) return; q=await r.json(); }catch{ return; }
+    const items=Array.isArray(q&&q.items)?q.items:[], undo=Array.isArray(q&&q.undo)?q.undo:[];
+    if(!items.length&&!undo.length) return;
+    const taken=[], removed=[]; let added=0, gone=0, lastTitle="";
+    for(const x of items){
+      const id=String(x&&x.id||"").slice(0,40); if(!id) continue;
+      if(S.tasks.some(t=>t.inbound===id)){ taken.push(id); continue; }
+      const title=String(x.title||"").replace(/\s+/g," ").trim().slice(0,300); if(!title){ taken.push(id); continue; }
+      const now=Date.now()+added, due=/^\d{4}-\d{2}-\d{2}$/.test(x.due||"")?x.due:null, crit=["alta","media","baja"].includes(x.crit)?x.crit:"media", tk=String(x.ticket||"").trim().slice(0,60);
+      const t={id:uid(),title,tag:String(x.tag||"").slice(0,60),status:"inbox",crit,due,est:1,pomos:0,spent:0,completed:false,createdAt:now,order:now,src:x.source==="email"?"correo":"telegram",inbound:id,...(tk?{ticket:tk}:{})};
+      S.tasks.push(t);
+      const note=String(x.note||"").trim().slice(0,4000); if(note) S.notes.push({id:uid(),text:note,task:t.id,createdAt:now,priv:true});
+      taken.push(id); added++; lastTitle=title;
+    }
+    for(const raw of undo){
+      const id=String(raw||"").slice(0,40), i=S.tasks.findIndex(t=>t.inbound===id);
+      // Si ya se trabajó en ella (pomodoros o cerrada), se deja.
+      if(i>=0&&!S.tasks[i].completed&&!S.tasks[i].pomos){ const tid=S.tasks[i].id; S.tasks.splice(i,1); S.notes=S.notes.filter(n=>n.task!==tid); if(S.activeTaskId===tid) S.activeTaskId=null; gone++; }
+      removed.push(id);
+    }
+    if(added||gone){
+      commit();
+      toast(added?(added===1?`Llegó por mensaje: «${lastTitle}» (en Sin asignar)`:`${added} tareas llegaron por mensaje (en Sin asignar)`):`${gone===1?"Se sacó 1 tarea deshecha":`Se sacaron ${gone} tareas deshechas`} desde el mensaje`);
+      // Se avisa a Brain solo cuando el panel con las tareas ya quedó guardado allá.
+      clearTimeout(saveTimer); while(saving) await new Promise(r=>setTimeout(r,100)); dirty=true; await flush();
+      if(BR.st!=="ok"||dirty) return;
+    }
+    try{ await fetch(BRAIN_API+"/inbound/ack",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({taken,removed})}); }catch{}
+  } finally { inboundBusy=false; }
+}
+if(BRAIN_API){
+  brainBoot.then(()=>brainInbound());
+  setInterval(brainInbound,30000);
+  document.addEventListener("visibilitychange",()=>{ if(!document.hidden) brainInbound(); });
+}
 function addTicketTask(x){
   const title=String(x.title||"").replace(/\s+/g," ").trim().slice(0,300), tk=String(x.ticket||"").trim().slice(0,60);
   if(!title) return {result:"invalid"};
