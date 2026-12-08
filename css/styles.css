@@ -327,6 +327,15 @@ input[type=date]{background:var(--surface);border:1px solid var(--line);border-r
 .jed .jhdrop{outline:2px dashed var(--accent);outline-offset:3px;border-radius:4px}
 .jref[draggable="true"]{cursor:grab}
 .jrefmenu .g{font-size:.68rem;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3);font-weight:600;padding:6px 8px 2px;border-top:1px solid var(--line);margin-top:3px}
+.jrefmenu .row{display:flex;gap:2px}
+.jrefmenu .row button{flex:1;text-align:center}
+.jrefmenu .jlmd{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 8px;color:var(--ink-2)}
+.jrefmenu .jlmd input{font:inherit;font-size:.82rem;color:var(--ink);background:var(--surface-2);border:1px solid var(--line);border-radius:6px;padding:2px 6px}
+.jlinemenu{max-width:280px}
+.jgrip{position:fixed;z-index:29;width:16px;height:20px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--ink-3);font:700 11px/20px system-ui,sans-serif;letter-spacing:-3px;text-indent:-3px;cursor:pointer;opacity:.75}
+.jgrip:hover,.jgrip[aria-expanded="true"]{opacity:1;background:var(--surface-2);color:var(--ink)}
+.jgrip.head{color:var(--accent)}
+.jgrip[hidden]{display:none}
 .planlist{display:grid;gap:6px}
 .planrow{display:flex;gap:6px;align-items:center}
 .planrow input{flex:1;min-width:0}

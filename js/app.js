@@ -2107,12 +2107,13 @@ jEd.addEventListener("click",e=>{ const c=e.target.closest&&e.target.closest(".j
   const t=taskById(c.dataset.task); if(!t){ toast("Esa tarea ya no existe."); return; }
   if(jRMChip===c){ jRMClose(); return; } jRMChip=c; const hasFoco=typeof focoAdd==="function";
   const myH=jHeadOf(c), hs=jHeads(jEd).filter(h=>h!==myH), nx=jCur>=jToday()?jAddDays(jCur,1):null;
-  jRM.innerHTML=`<div class="h">${esc(t.title)}</div><button type="button" data-rm="go">↗ Ir a la tarea</button>${t.completed?"":`<button type="button" data-rm="play">▶ Empezar ahora</button>${hasFoco?`<button type="button" data-rm="foco">◎ Agregar a Foco</button>`:""}`}${!t.completed&&t.plan&&t.plan!==jCur&&jCur>=jToday()?`<button type="button" data-rm="here">↩ Traer de vuelta a este día</button>`:""}<button type="button" data-rm="del">✕ Quitar de este día</button>${t.completed?"":`${hs.length||nx?`<div class="g">Mover a…</div>`:""}${hs.map((h,i)=>`<button type="button" data-rm="mv" data-hi="${jHeads(jEd).indexOf(h)}">${esc(jHText(h))}</button>`).join("")}${nx?`<button type="button" data-rm="tmw">${nx===jAddDays(jToday(),1)?"Mañana":"Día siguiente"} (${jDM(nx)})</button>`:""}`}`;
+  jRM.innerHTML=`<div class="h">${esc(t.title)}</div><button type="button" data-rm="go">↗ Ir a la tarea</button><div class="row"><button type="button" data-rm="up" title="Alt+↑">↑ Subir</button><button type="button" data-rm="down" title="Alt+↓">↓ Bajar</button></div>${t.completed?"":`<button type="button" data-rm="play">▶ Empezar ahora</button>${hasFoco?`<button type="button" data-rm="foco">◎ Agregar a Foco</button>`:""}`}${!t.completed&&t.plan&&t.plan!==jCur&&jCur>=jToday()?`<button type="button" data-rm="here">↩ Traer de vuelta a este día</button>`:""}<button type="button" data-rm="del">✕ Quitar de este día</button>${t.completed?"":`${hs.length||nx?`<div class="g">Mover a…</div>`:""}${hs.map((h,i)=>`<button type="button" data-rm="mv" data-hi="${jHeads(jEd).indexOf(h)}">${esc(jHText(h))}</button>`).join("")}${nx?`<button type="button" data-rm="tmw">${nx===jAddDays(jToday(),1)?"Mañana":"Día siguiente"} (${jDM(nx)})</button>`:""}`}`;
   jRM.hidden=false; const rc=c.getBoundingClientRect(), w=jRM.offsetWidth, h=jRM.offsetHeight;
   jRM.style.left=Math.max(8,Math.min(innerWidth-w-8,rc.left))+"px"; jRM.style.top=(rc.bottom+h+8>innerHeight?Math.max(8,rc.top-h-6):rc.bottom+6)+"px"; });
 jRM.addEventListener("mousedown",e=>e.preventDefault());
 jRM.addEventListener("click",e=>{ const b=e.target.closest("[data-rm]"); if(!b||!jRMChip) return; const c=jRMChip, t=taskById(c.dataset.task), a=b.dataset.rm; jRMClose(); if(!t) return;
   if(a==="go") showTask(t.id);
+  else if(a==="up"||a==="down"){ const line=jLineOf(c); if(line) jStepAny(line,a==="up"?-1:1); }
   else if(a==="play"){ startTrack(t.id); toast("Trabajando en «"+t.title+"»"); }
   else if(a==="foco"&&typeof focoAdd==="function") focoAdd(t.id);
   else if(a==="here"){ jRefPlan(t,jCur); jRefPaint(); }
@@ -2221,8 +2222,9 @@ function jHeadPaint(){ if(jEd.hidden) return; const F=jFolds(), hs=jHeads(jEd), 
     const key=jFoldKey(h), fo=F.includes(key); seen.add(h);
     B.forEach(n=>n.classList.toggle("jhid",fo)); B.forEach(n=>{ if(!n.className) n.removeAttribute("class"); });
     let bd=h.querySelector(":scope > .jhc");
-    if(!tk.length&&!fo){ if(bd) bd.remove(); return; }
-    const done=tk.filter(t=>t.completed).length, tx=(fo?"▸ ":"▾ ")+(tk.length?`${done} de ${tk.length}`:"oculto");
+    const nl=tk.length?0:B.filter(n=>!jEmptyBlk(n)).length;
+    if(!tk.length&&!nl&&!fo){ if(bd) bd.remove(); return; }
+    const done=tk.filter(t=>t.completed).length, tx=(fo?"▸ ":"▾ ")+(tk.length?`${done} de ${tk.length}`:nl?`${nl} nota${nl!==1?"s":""}`:"oculto");
     if(!bd){ bd=document.createElement("span"); bd.className="jhc"; bd.setAttribute("contenteditable","false"); const br=h.lastChild&&h.lastChild.nodeName==="BR"?h.lastChild:null; h.insertBefore(bd,br); }
     if(bd.textContent!==tx) bd.textContent=tx; bd.classList.toggle("all",tk.length>0&&done===tk.length); bd.title=fo?"Mostrar esta sublista":"Ocultar esta sublista"; });
   jEd.querySelectorAll(".jhc").forEach(b=>{ if(!seen.has(b.parentElement)) b.remove(); });
@@ -2272,6 +2274,135 @@ $("#planList").addEventListener("click",e=>{ const b=e.target.closest("[data-pm]
   if(b.dataset.pm==="del") L.splice(i,1); else { const j=b.dataset.pm==="up"?i-1:i+1; if(j<0||j>=L.length) return; [L[i],L[j]]=[L[j],L[i]]; }
   S.settings.planHeads=L; commit(); planSetRender(); });
 $("#planAdd").addEventListener("click",()=>{ S.settings.planHeads=[...(S.settings.planHeads||[]),""]; lsSet(LS,S); planSetRender(); const ins=$("#planList").querySelectorAll("input"); ins[ins.length-1].focus(); });
+// ---- order lines and groups: ↑/↓ inside a group, move whole groups, send a line or a group to another day ----
+// a "line" is a top-level block of the page or one list item; a group is a bold heading and the lines under it
+function jLineOf(n){ const el=n&&(n.nodeType===1?n:n.parentElement); if(!el||el===jEd||!jEd.contains(el)) return null;
+  const li=el.closest("li"); if(li&&jEd.contains(li)) return li; const top=jTop(el); return top&&top!==jEd?top:null; }
+// the day's title and the ---- line under it never move, and lines don't jump over them
+const jIsTitle=n=>!!n&&n.nodeType===1&&(!!n.querySelector("font[size='5']")||/^-{4,}$/.test(jHText(n)));
+const jSecAll=h=>[h,...jSecBlocks(h)];
+function jLineStep(line,dir){
+  if(line.tagName==="LI"){ const sib=dir<0?line.previousElementSibling:line.nextElementSibling; if(!sib) return false; if(dir<0) sib.before(line); else sib.after(line); return true; }
+  let n=dir<0?line.previousElementSibling:line.nextElementSibling;
+  while(n&&jEmptyBlk(n)&&!jIsHead(n)) n=dir<0?n.previousElementSibling:n.nextElementSibling;
+  if(!n||jIsHead(n)||jIsTitle(n)) return false;
+  if(dir<0) n.before(line); else n.after(line); return true; }
+function jGroupStep(h,dir){ const hs=jHeads(jEd), o=hs[hs.indexOf(h)+dir]; if(!o) return false; const mine=jSecAll(h);
+  if(dir<0) o.before(...mine); else { const th=jSecAll(o); th[th.length-1].after(...mine); }
+  // keep a blank line before each of the two headings
+  [h,o].forEach(x=>{ const p=x.previousElementSibling; if(p&&!jEmptyBlk(p)&&!jIsTitle(p)){ const d=document.createElement("div"); d.innerHTML="<br>"; x.before(d); } });
+  return true; }
+// keeps the caret where it was while its line moves
+function jKeepCaret(fn){ const sl=getSelection(), r=sl.rangeCount&&jEd.contains(sl.anchorNode)?sl.getRangeAt(0).cloneRange():null; const ok=fn();
+  if(r){ try{ sl.removeAllRanges(); sl.addRange(r); }catch{} } return ok; }
+function jStepAny(line,dir){ const head=jIsHead(line), ok=jKeepCaret(()=>head?jGroupStep(line,dir):jLineStep(line,dir));
+  if(!ok){ toast(head?(dir<0?"Este grupo ya es el primero.":"Este grupo ya es el último."):(dir<0?"Ya está arriba de todo en su grupo.":"Ya está abajo de todo en su grupo.")); return false; }
+  line.scrollIntoView({block:"nearest"}); jEdited=true; jStore(jCur); jHeadPaint(); return true; }
+// a line in a list leaves with a list of the same kind around it
+function jLineBlock(line){ if(line.tagName!=="LI") return line; const p=line.parentElement, w=p.cloneNode(false); line.remove(); w.appendChild(line); if(p&&!p.children.length) p.remove(); return w; }
+function jListMerge(blk){ const p=blk&&blk.previousElementSibling; if(p&&/^(UL|OL)$/.test(blk.tagName)&&p.tagName===blk.tagName&&p.className===blk.className){ p.append(...blk.children); blk.remove(); } }
+function jLineToHead(line,h){ const blk=line.tagName==="LI"?jLineBlock(line):(line.remove(),line); jSecInsert(jEd,h,blk); jListMerge(blk);
+  const key=jFoldKey(h); if(jFolds().includes(key)) jFoldSet(key,false); jEdited=true; jStore(jCur); jHeadPaint(); }
+// a plain line becomes a task that stays in the same place, as a task chip of this day
+function jConvertible(line){ return !jIsHead(line)&&!jIsTitle(line)&&!line.querySelector(".jref,.jtask,.jfoco,table,pre,ul,ol")&&!(line.tagName==="LI"&&line.classList.contains("ok"))&&!!jLineText(line); }
+function jLineText(line){ const c=line.cloneNode(true); c.querySelectorAll(".jtag,.jhc,.jlink").forEach(x=>x.remove());
+  let tx=c.textContent.replace(/[\s ]+/g," ").trim().replace(/^(\d+[.)]|[-•*])\s+/,"").trim(); if(tx.length>200) tx=tx.slice(0,200)+"…"; return tx; }
+function jLineToTask(line){ if(!jConvertible(line)) return null; const title=jLineText(line);
+  const projects=new Set(S.tasks.map(x=>x.tag).filter(Boolean)), tags=[...line.querySelectorAll(".jtag[data-tag]")], tg=tags.map(x=>x.dataset.tag), tag=tg.find(x=>projects.has(x))||tg[0]||"";
+  const now=Date.now(), t={id:uid(),title,tag,status:"todo",crit:"media",due:null,jday:jCur,est:1,pomos:0,spent:0,completed:false,createdAt:now,order:now+Math.random()};
+  if(jCur>=jToday()){ t.plan=jCur; t.due=jCur; }
+  S.tasks.push(t); if(!S.activeTaskId) S.activeTaskId=t.id;
+  line.innerHTML=""; line.appendChild(jRefEl(t)); tags.forEach(x=>{ line.appendChild(document.createTextNode(" ")); line.appendChild(x); }); line.appendChild(document.createTextNode(" "));
+  return t; }
+function jGroupLines(h){ return jSecBlocks(h).flatMap(n=>/^(UL|OL)$/.test(n.tagName)?[...n.querySelectorAll(":scope > li")]:[n]); }
+function jConvertLines(L){ const before=jEd.innerHTML, made=L.map(jLineToTask).filter(Boolean); if(!made.length){ toast("No hay líneas de texto para convertir."); return; }
+  jEdited=true; jStore(jCur); commit(); jRefPaint(); jHeadPaint();
+  const ids=new Set(made.map(t=>t.id));
+  toastUndo(made.length===1?`Tarea creada: ${made[0].title.length>40?made[0].title.slice(0,40)+"…":made[0].title}`:`${made.length} tareas creadas`,()=>{
+    S.tasks=S.tasks.filter(x=>!ids.has(x.id)); if(ids.has(S.activeTaskId)) S.activeTaskId=null; jEd.innerHTML=before; jEdited=true; jStore(jCur); commit(); jRefPaint(); jHeadPaint(); }); }
+// send a line, or a whole group, to another day: it lands under the group with the same name (created when missing).
+// Open tasks inside take that day as their date; lines with only closed tasks stay where they were done.
+function jDayName(k){ const today=jToday(); return k===today?"hoy":k===jAddDays(today,1)?"mañana":"el "+jDM(k); }
+function jSendTo(day,line){ if(!JDAY.test(day)||day===jCur) return; jSaveNow();
+  const src=jCur, today=jToday(), whole=jIsHead(line), h=whole?line:jHeadOf(line), head=h?jHText(h):"";
+  const srcPrev=J.days[src]?{...J.days[src]}:null, dstPrev=J.days[day]?{...J.days[day]}:null;
+  const closedOnly=n=>{ const cs=[...n.querySelectorAll(".jref[data-task]")]; if(!cs.length) return false; const c=n.cloneNode(true); c.querySelectorAll(".jref,.jtask").forEach(x=>x.remove());
+    return !c.textContent.replace(/[\s ]/g,"")&&cs.every(x=>{ const t=taskById(x.dataset.task); return !t||t.completed; }); };
+  let kept=0, blocks=whole?jSecBlocks(h).filter(n=>{ if(jEmptyBlk(n)) return false; if(closedOnly(n)){ kept++; return false; } return true; }):[line];
+  if(!blocks.length){ toast(kept?"En este grupo solo hay tareas cerradas: se quedan en este día.":"Este grupo está vacío."); return; }
+  const ids=[...new Set(blocks.flatMap(n=>[...n.querySelectorAll(".jref[data-task]")].map(c=>c.dataset.task)))], tPrev=ids.map(taskById).filter(Boolean).map(t=>({t,plan:t.plan,due:t.due}));
+  const moving=blocks.map(n=>n.tagName==="LI"?jLineBlock(n):(n.remove(),n));
+  if(whole&&!kept){ jSecBlocks(h).forEach(n=>n.remove()); h.remove(); }
+  jEdited=true; jStore(src);
+  const root=document.createElement("div"); root.innerHTML=jClean(jLive(day)?J.days[day].html:jTemplate(day,false));
+  ids.forEach(id=>root.querySelectorAll(`.jref[data-task="${id}"]`).forEach(x=>{ const top=jTop(x,root); x.remove(); if(top&&jEmptyBlk(top)) top.remove(); }));
+  let th=head?jHeads(root).find(x=>fold(jHText(x))===fold(head)):null;
+  if(!th&&head){ const last=root.lastElementChild; if(!(last&&jEmptyBlk(last))) root.insertAdjacentHTML("beforeend","<div><br></div>"); root.insertAdjacentHTML("beforeend",`<div><b>${esc(head)}</b></div>`); th=root.lastElementChild; }
+  moving.forEach(n=>{ n.classList.remove("jhid","jhdrop"); if(!n.className) n.removeAttribute("class"); jSecInsert(root,th,n); jListMerge(n); });
+  if(!jEmptyBlk(root.lastElementChild)) root.insertAdjacentHTML("beforeend","<div><br></div>");
+  tPrev.forEach(({t})=>{ if(!t.completed&&day>=today){ t.plan=day; t.due=day; } });
+  J.days[day]={html:jClean(root.innerHTML),updatedAt:Date.now()}; lsSet(LJ,J); jDirty.add(day); jFlushSoon(); commit(); jOpen(jCur);
+  const msg=whole?`Grupo «${head}» pasado a ${jDayName(day)}${kept?` · ${kept} línea${kept!==1?"s":""} con tareas cerradas se quedó aquí`:""}`:`Pasada a ${jDayName(day)}${head?" · «"+head+"»":""}`;
+  toastUndo(msg,()=>{ jSaveNow(); const now=Date.now();
+    J.days[src]=srcPrev?{...srcPrev,updatedAt:now}:{html:"",updatedAt:now,deleted:true}; J.days[day]=dstPrev?{...dstPrev,updatedAt:now}:{html:"",updatedAt:now,deleted:true};
+    tPrev.forEach(x=>{ x.t.plan=x.plan; x.t.due=x.due; }); lsSet(LJ,J); jDirty.add(src); jDirty.add(day); jFlushSoon(); jEdited=false; commit(); jOpen(jCur); }); }
+// the handle at the left of the line under the mouse (or the caret) opens the line's menu
+const jGrip=document.createElement("button"); jGrip.type="button"; jGrip.className="jgrip"; jGrip.hidden=true; jGrip.textContent="⋮⋮";
+jGrip.setAttribute("aria-haspopup","true"); jGrip.setAttribute("aria-expanded","false"); document.body.appendChild(jGrip);
+const jLM=document.createElement("div"); jLM.className="jrefmenu jlinemenu"; jLM.hidden=true; jLM.setAttribute("role","menu"); document.body.appendChild(jLM);
+let jGripLine=null, jLMLine=null;
+function jGripHide(){ if(!jLM.hidden) return; jGrip.hidden=true; jGripLine=null; }
+function jGripAt(line){ if(!jLM.hidden) return;
+  if(!line||!line.isConnected||jEd.hidden||jIsTitle(line)||(jEmptyBlk(line)&&!jIsHead(line))||line.classList.contains("jhid")){ jGripHide(); return; }
+  const r=line.getBoundingClientRect(), er=jEd.getBoundingClientRect(); if(r.top<er.top-2||r.top>er.bottom-14){ jGripHide(); return; }
+  jGripLine=line; const head=jIsHead(line); jGrip.title=head?"Mover o pasar este grupo (Alt+↑/↓ lo sube o baja)":"Mover u organizar esta línea (Alt+↑/↓ la sube o baja)";
+  jGrip.setAttribute("aria-label",head?"Opciones del grupo":"Opciones de la línea"); jGrip.classList.toggle("head",head);
+  jGrip.hidden=false; jGrip.style.left=Math.max(er.left+1,r.left-17)+"px"; jGrip.style.top=(r.top+Math.min(r.height,22)/2-10)+"px"; }
+jEd.addEventListener("mousemove",e=>{ if(e.target===jEd) return; const l=jLineOf(e.target); if(l!==jGripLine) jGripAt(l); });
+jEd.addEventListener("mouseleave",e=>{ if(e.relatedTarget!==jGrip) jGripHide(); });
+jGrip.addEventListener("mouseleave",e=>{ if(!jEd.contains(e.relatedTarget)) jGripHide(); });
+jEd.addEventListener("keyup",e=>{ if(/^Arrow|^Enter$/.test(e.key)){ const sl=getSelection(); if(sl.rangeCount) jGripAt(jLineOf(sl.anchorNode)); } });
+jEd.addEventListener("scroll",()=>{ if(jLM.hidden) jGripAt(jGripLine); else jLMClose(); });
+jGrip.addEventListener("mousedown",e=>e.preventDefault());
+jGrip.addEventListener("click",()=>{ if(!jLM.hidden){ jLMClose(); return; } if(!jGripLine||!jGripLine.isConnected){ jGripHide(); return; } jLMOpen(jGripLine); });
+function jLMClose(){ jLM.hidden=true; jLMLine=null; jGrip.setAttribute("aria-expanded","false"); jGripAt(jGripLine); }
+function jLMOpen(line){ jRMClose(); jLMLine=line; const head=jIsHead(line), today=jToday(), tmw=jAddDays(today,1), hs=jHeads(jEd), myH=head?line:jHeadOf(line);
+  const conv=head?jGroupLines(line).filter(jConvertible).length:jConvertible(line)?1:0, nm=head?jHText(line):jLineText(line)||jHText(line);
+  const days=[jCur!==today?`<button type="button" data-lm="day" data-d="${today}">Hoy</button>`:"",jCur!==tmw?`<button type="button" data-lm="day" data-d="${tmw}">Mañana (${jDM(tmw)})</button>`:""].join("");
+  jLM.innerHTML=`<div class="h">${head?"Grupo · ":""}${esc(nm||"Línea")}</div>`
+    +`<div class="row"><button type="button" data-lm="up" title="Alt+↑">↑ Subir</button><button type="button" data-lm="down" title="Alt+↓">↓ Bajar</button></div>`
+    +(conv?`<button type="button" data-lm="conv">${head?`→ Convertir ${conv===1?"su línea":"sus "+conv+" líneas"} en tareas`:"→ Convertir en tarea"}</button>`:"")
+    +(!head&&hs.some(x=>x!==myH)?`<div class="g">Mover a…</div>`+hs.map((x,i)=>x===myH?"":`<button type="button" data-lm="mv" data-hi="${i}">${esc(jHText(x))}</button>`).join(""):"")
+    +`<div class="g">${head?"Pasar el grupo a…":"Pasar a otro día…"}</div>${days}<label class="jlmd">Otro día <input type="date" data-lm="date" aria-label="Elegir día"></label>`;
+  jLM.hidden=false; jGrip.setAttribute("aria-expanded","true"); const rc=jGrip.hidden?line.getBoundingClientRect():jGrip.getBoundingClientRect(), w=jLM.offsetWidth, h=jLM.offsetHeight;
+  jLM.style.left=Math.max(8,Math.min(innerWidth-w-8,rc.left))+"px"; jLM.style.top=(rc.bottom+h+8>innerHeight?Math.max(8,rc.top-h-6):rc.bottom+4)+"px"; }
+jLM.addEventListener("mousedown",e=>{ if(!e.target.closest("input")) e.preventDefault(); });
+jLM.addEventListener("click",e=>{ const b=e.target.closest("button[data-lm]"), line=jLMLine; if(!b||!line) return; const a=b.dataset.lm;
+  if(a==="up"||a==="down"){ if(jStepAny(line,a==="up"?-1:1)){ jLM.hidden=true; jGripAt(line); jLMOpen(line); } return; }
+  jLM.hidden=true; jLMLine=null; jGrip.setAttribute("aria-expanded","false");
+  if(a==="conv") jConvertLines(jIsHead(line)?jGroupLines(line):[line]);
+  else if(a==="mv"){ const h=jHeads(jEd)[+b.dataset.hi]; if(h){ jLineToHead(line,h); toast("Movida a «"+jHText(h)+"»"); } }
+  else if(a==="day") jSendTo(b.dataset.d,line);
+  jGripHide(); });
+jLM.addEventListener("change",e=>{ const i=e.target; if(i.dataset.lm!=="date"||!JDAY.test(i.value)||!jLMLine) return; const line=jLMLine;
+  if(i.value===jCur){ toast("Ese es el día que estás viendo."); return; } jLM.hidden=true; jLMLine=null; jSendTo(i.value,line); jGripHide(); });
+document.addEventListener("mousedown",e=>{ if(!jLM.hidden&&!jLM.contains(e.target)&&e.target!==jGrip) jLMClose(); });
+document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&!jLM.hidden) jLMClose(); });
+// Alt+↑ / Alt+↓ move the line under the caret (or its whole group, on a heading)
+jEd.addEventListener("keydown",e=>{ if(!e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||(e.key!=="ArrowUp"&&e.key!=="ArrowDown")) return;
+  const sl=getSelection(), line=sl.rangeCount&&jLineOf(sl.anchorNode); if(!line||jIsTitle(line)) return; e.preventDefault(); jStepAny(line,e.key==="ArrowUp"?-1:1); jGripAt(line); });
+// "+ Grupo": a new heading after the current group, its name selected to type over it
+function jGroupInsert(){ if(jEd.hidden) jStart(false);
+  const sl=getSelection(); let at=sl.rangeCount&&jEd.contains(sl.anchorNode)?jTop(sl.anchorNode):null; if(at===jEd) at=null;
+  if(at){ const h=jIsHead(at)?at:jHeadOf(at); if(h){ const B=jSecAll(h); at=B[B.length-1]; } }
+  const have=new Set(jHeads(jEd).map(x=>fold(jHText(x)))); let name="Notas", i=2; while(have.has(fold(name))) name="Notas "+(i++);
+  const tmp=document.createElement("div"); tmp.innerHTML=`<div><br></div><div><b>${name}</b></div><div><br></div>`; const nodes=[...tmp.children];
+  const prev=at||jEd.lastElementChild; if(prev&&jEmptyBlk(prev)) nodes.shift();
+  if(at) at.after(...nodes); else { const last=jEd.lastElementChild; if(last&&jEmptyBlk(last)&&last.previousElementSibling) last.before(...nodes); else jEd.append(...nodes); }
+  const hd=nodes.find(jIsHead); jEd.focus(); const r=document.createRange(); r.selectNodeContents(hd.querySelector("b")); sl.removeAllRanges(); sl.addRange(r);
+  hd.scrollIntoView({block:"nearest"}); jEdited=true; jStore(jCur); jHeadPaint(); toast("Grupo nuevo: escribe su nombre. Debajo anota lo que quieras; con ⋮⋮ lo conviertes en tareas o lo pasas a otro día."); }
+$("#jGroupBtn").addEventListener("mousedown",e=>e.preventDefault());
+$("#jGroupBtn").addEventListener("click",jGroupInsert);
 // ---- repaso rápido: open tasks with no day, one by one -> Hoy, Mañana, Esta semana o Más adelante ----
 const TRI_HEAD="📋 Por ordenar";
 let triQ=[], triI=0, triN={hoy:0,man:0,sem:0,later:0,done:0};
